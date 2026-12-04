@@ -315,6 +315,10 @@ impl Transport for MdnsTransport {
         transport::Waiting::Waits("a read of the socket waits for a response")
     }
 
+    fn listens_over(&self) -> transport::Carrier {
+        transport::Carrier::Udp
+    }
+
     /// The services one response names, from the socket its open
     /// bound and kept: an announcement made between two receives waits in
     /// its buffer. An announcement is at-most-once ([`AT_MOST_ONCE`]); an
@@ -371,6 +375,11 @@ mod tests {
         let receiver = MdnsTransport::open(GROUP, Applies::Receive, &browsing).expect("built");
         assert_eq!(receiver.bind, GROUP);
         assert_eq!(receiver.browsing.as_deref(), Some("_ipp._tcp"));
+        assert_eq!(
+            receiver.listens_over(),
+            transport::Carrier::Udp,
+            "mDNS over UDP"
+        );
         let Err(refused) = MdnsTransport::open(GROUP, Applies::Receive, &given) else {
             panic!("a Receive Location announces no host");
         };
