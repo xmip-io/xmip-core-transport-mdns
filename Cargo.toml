@@ -3,7 +3,7 @@ name = "xmip-core-transport-mdns"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-repository = "https://github.com/IlleNilsson/xmip-core-transport-mdns"
+repository = "https://github.com/xmip-io/xmip-core-transport-mdns"
 description = "mDNS transport: multicast DNS with DNS-SD over UDP — service announcements and query answers arrive as Streams of their TXT records, a Send Location announces a service. A xmip-core-transport technology."
 publish.workspace = true
 
