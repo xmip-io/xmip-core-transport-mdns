@@ -1,14 +1,23 @@
 # xmip-core-transport-mdns
 
-mDNS transport: multicast DNS with DNS-SD over UDP — service announcements and query answers arrive as Streams of their TXT records, a Send Location announces a service. The DNS message codec is the dns technology's; mDNS adds only the size it sends. A technology of [xmip-core-transport](https://github.com/xmip-io/xmip-core-transport).
+mDNS transport: multicast DNS (Domain Name System, RFC 6762) with DNS-SD (DNS-based Service Discovery, RFC 6763) over UDP (User Datagram Protocol), how devices on a link say what they offer without a server. One service instance found is one Stream: its TXT strings, one `key=value` line each, the instance, kind, port and host in the origin, `mdns://peer/Printer._ipp._tcp.local?port=631&host=printer.local.`. A Receive Location takes what the link announces, or asks for a kind first and takes the answers; a Send Location announces a service of its own. The DNS message codec is the dns technology's, and mDNS adds only the size it sends. A technology of [xmip-core-transport](https://github.com/xmip-io/xmip-core-transport).
 
-A Send Location sends from one socket per address family, bound on its first send and kept by the transport and its clones (`transport::sender::Sender`), so an IPv6 target is reached too; until 2026-09-27 every send bound a new IPv4 socket.
+## Receiving and sending
 
-A Receive Location keeps its socket, bound as its transport is opened (`Configured::listening`; on its first receive until 2026-11-16) (`transport::kept::Kept`): a datagram that arrives between two receives waits in its buffer for the next, where until 2026-09-27 each receive bound a socket of its own and a datagram sent between receives was lost.
+A Receive Location's address is where it listens: the group
+`224.0.0.251:5353` for what the link announces, the socket bound on every
+interface and joined to the group, or a unicast address for answers to its
+own query. It binds as it is opened (`Configured::listening`) and keeps the
+socket (`transport::kept::Kept`), so a datagram that arrives between two
+receives waits in its buffer for the next.
 
-A send target is read by `net::Target` in [xmip-core-library-net](https://github.com/xmip-io/xmip-core-library-net), the one reading of a URI every technology calls, and its query is decoded there. Until 2026-09-28 this technology split the query off itself, without percent-decoding it.
-
-A Send Location's target is its whole address, `mdns://host:port/<instance>.<kind>.local?port=…`, which a send reads the service it announces from (`Configured::own_target`); until 2026-11-25 it was the address without its scheme, and every send of a node was refused.
+A Send Location's target is its whole address (`Configured::own_target`),
+`mdns://host:port/<instance>.<kind>.local?port=8080`, read by `net::Target`:
+the service it announces, the Stream's lines its TXT strings. A bare
+`host:port` names no service and is refused. It sends from one socket per
+address family, bound on its first send and kept by the transport and its
+clones (`transport::sender::Sender`), so an IPv6 (Internet Protocol version
+6) target is reached too.
 
 ## Acknowledgement
 
@@ -20,22 +29,25 @@ responder (the next receive asks again and is answered again), so its
 acknowledgement waits for the verdict with nothing to do on either. Each
 service arrives whole.
 
+## Security
+
+- **The wire.** Clear on receive and on send: UDP multicast on the link,
+  nothing protecting it.
+- **What it presents.** Nothing: an announcement carries no identity, and
+  an mDNS Location naming a secret is refused as its node starts.
+- **Not spoken yet.** Nothing: mDNS's standard defines no protection of its
+  own (open problem 278).
+
 ## The declaration
 
-What a Location of this technology is configured with is two `const`s in its
-`declaration` module, `src/declaration.rs`, beside the code, which
-`Configured` reads (ADR-0064, amendment 2026-11-26):
-`declaration::SETTINGS`, `browsing`, `host`, `host_address` and `timeout`,
-and `SCHEMES`, `mdns`. Built with its `declaration` feature alone
-(`--no-default-features --features declaration`), the crate is those and
-nothing more: its code and every crate the code is built on are behind the
-default feature, the dns technology whose messages the code reads and writes
-included. So the library the surfaces load carries it without the code,
-through the gathering crate xmip-core-declaration (open problem 48), and the
-language server and the desktop suggest and check an mDNS Location's
-settings though no node in their process loaded the technology.
-`test/Declaration.Test.ps1` in the estate holds that the declaration builds
-nothing the transport capability does not.
+`src/declaration.rs` declares the settings and the scheme `mdns`, which `Configured` reads; the crate builds with its `declaration` feature alone, as the capability's guide says: [The declaration](https://github.com/xmip-io/xmip-core-transport/blob/main/doc/adding-a-transport.md#the-declaration). It names no setting of the dns technology's, whose messages the code alone reads and writes.
+
+| setting | side | default | what it sets |
+| --- | --- | --- | --- |
+| `browsing` | receive | optional | the service kind asked for first, `_ipp._tcp` |
+| `host` | send | optional | the announced service's host, in `local.`; else `xmip.local.` |
+| `host_address` | send | optional | the IP address announced for the host |
+| `timeout` | receive | optional | the wait for a message; unbounded when unset |
 
 ## Verification
 
