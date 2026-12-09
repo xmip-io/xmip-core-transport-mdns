@@ -359,19 +359,16 @@ mod tests {
 
     #[test]
     fn mdns_declares_its_settings_and_reads_through_them() {
-        use xcore::settings::Given;
-        assert_eq!(MdnsTransport::SETTINGS.problems(), [] as [String; 0]);
-        let given = [
-            ("host".to_string(), Given::Text("gateway".to_string())),
-            (
-                "host_address".to_string(),
-                Given::Text("192.168.1.9".to_string()),
-            ),
+        use xcore::settings::given;
+        MdnsTransport::SETTINGS.assert_sound();
+        let settings = [
+            given("host", "gateway"),
+            given("host_address", "192.168.1.9"),
         ];
-        let built = MdnsTransport::open(GROUP, Applies::Send, &given).expect("built");
+        let built = MdnsTransport::open(GROUP, Applies::Send, &settings).expect("built");
         assert_eq!(built.host, "gateway.local.");
         assert_eq!(built.addresses, [IpAddr::from([192, 168, 1, 9])]);
-        let browsing = [("browsing".to_string(), Given::Text("_ipp._tcp".to_string()))];
+        let browsing = [given("browsing", "_ipp._tcp")];
         let receiver = MdnsTransport::open(GROUP, Applies::Receive, &browsing).expect("built");
         assert_eq!(receiver.bind, GROUP);
         assert_eq!(receiver.browsing.as_deref(), Some("_ipp._tcp"));
@@ -380,7 +377,7 @@ mod tests {
             transport::Carrier::Udp,
             "mDNS over UDP"
         );
-        let Err(refused) = MdnsTransport::open(GROUP, Applies::Receive, &given) else {
+        let Err(refused) = MdnsTransport::open(GROUP, Applies::Receive, &settings) else {
             panic!("a Receive Location announces no host");
         };
         assert!(refused.message.contains("\"host\""), "{refused}");
