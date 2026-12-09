@@ -53,20 +53,22 @@ impl Service {
     #[must_use]
     pub fn records(&self, ttl: u32) -> Vec<Record> {
         let full = self.full_name();
-        let record = |name: &str, kind: u16, data: RecordData| Record {
-            name: name.to_string(),
+        // Each record owns its name: one built for it moves in.
+        let record = |name: String, kind: u16, data: RecordData| Record {
+            name,
             kind,
             class: CLASS_IN | BIT_UNICAST,
             ttl,
             data,
         };
-        let mut records = vec![
+        let mut records = Vec::with_capacity(self.addresses.len().saturating_add(3));
+        records.extend([
             Record {
                 class: CLASS_IN,
-                ..record(&self.kind_name(), TYPE_PTR, RecordData::Ptr(full.clone()))
+                ..record(self.kind_name(), TYPE_PTR, RecordData::Ptr(full.clone()))
             },
             record(
-                &full,
+                full.clone(),
                 TYPE_SRV,
                 RecordData::Srv {
                     priority: 0,
@@ -75,14 +77,12 @@ impl Service {
                     target: self.host.clone(),
                 },
             ),
-            record(&full, TYPE_TXT, RecordData::Txt(self.txt_strings())),
-        ];
-        for address in &self.addresses {
-            records.push(match address {
-                IpAddr::V4(v4) => record(&self.host, TYPE_A, RecordData::A(*v4)),
-                IpAddr::V6(v6) => record(&self.host, TYPE_AAAA, RecordData::Aaaa(*v6)),
-            });
-        }
+            record(full, TYPE_TXT, RecordData::Txt(self.txt_strings())),
+        ]);
+        records.extend(self.addresses.iter().map(|address| match address {
+            IpAddr::V4(v4) => record(self.host.clone(), TYPE_A, RecordData::A(*v4)),
+            IpAddr::V6(v6) => record(self.host.clone(), TYPE_AAAA, RecordData::Aaaa(*v6)),
+        }));
         records
     }
 

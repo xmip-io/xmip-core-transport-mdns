@@ -74,7 +74,7 @@ impl Reading for MdnsTransport {
         let mut bytes = Vec::new();
         for n in 0..usize::MAX {
             let name = format!("chunk-{n}.{KIND}.local.");
-            let query = Message::query(&name, dns::record::TYPE_ANY);
+            let query = Message::query(name, dns::record::TYPE_ANY);
             socket
                 .send_to(&message::encode(&query)?, &responder)
                 .map_err(|e| classify("querying", &e))?;

@@ -170,10 +170,7 @@ impl MdnsTransport {
         let Some(kind) = &self.browsing else {
             return Ok(());
         };
-        let query = Message::query(
-            &format!("{kind}.{}", service::DOMAIN),
-            dns::record::TYPE_PTR,
-        );
+        let query = Message::query(format!("{kind}.{}", service::DOMAIN), dns::record::TYPE_PTR);
         socket
             .send_to(&message::encode(&query)?, &self.group)
             .map_err(|e| classify("sending the query", &e))?;
@@ -207,7 +204,7 @@ impl MdnsTransport {
     ///
     /// # Errors
     /// A target without `/<instance>.<kind>.local`, or without a port.
-    fn service_at(&self, target: &str) -> Result<(String, Service)> {
+    fn service_at<'a>(&self, target: &'a str) -> Result<(&'a str, Service)> {
         let Some(named) = Target::under(Self::SCHEMES, target) else {
             return Err(protocol_error(format!(
                 "an mdns target names the service: \
@@ -222,7 +219,7 @@ impl MdnsTransport {
             .and_then(|port| port.parse().ok())
             .ok_or_else(|| protocol_error(format!("a service without ?port=: {target}")))?;
         Ok((
-            named.authority().to_string(),
+            named.authority(),
             Service {
                 instance,
                 kind,
@@ -268,7 +265,8 @@ impl Configured for MdnsTransport {
         if let Some(host) = settings.optional_text("host") {
             transport = transport.hosted_on(host, &addresses);
         } else if !addresses.is_empty() {
-            let host = transport.host.clone();
+            // Placed anew from itself, so taken rather than copied.
+            let host = std::mem::take(&mut transport.host);
             transport = transport.hosted_on(&host, &addresses);
         }
         Ok(transport)
@@ -350,7 +348,7 @@ impl Transport for MdnsTransport {
         service.txt = Service::parse_txt(bytes);
         let announcement = Message::authoritative(0, service.records(TTL));
         self.sender
-            .send_to(&message::encode(&announcement)?, &address)
+            .send_to(&message::encode(&announcement)?, address)
     }
 }
 
