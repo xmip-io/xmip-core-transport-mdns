@@ -85,8 +85,9 @@ impl Reading for MdnsTransport {
                     taken.observed = announced.observed;
                     return Ok(taken);
                 }
-                let text = std::str::from_utf8(&arrived.bytes)
-                    .map_err(|_| protocol_error("TXT strings that are not text"))?;
+                let text = str::from_utf8(&arrived.bytes).map_err(|refused| {
+                    protocol_error(format!("TXT strings that are not text: {refused}"))
+                })?;
                 for line in text.lines() {
                     bytes.extend(hex::decode(line)?);
                 }
@@ -122,8 +123,8 @@ impl Loopback for MdnsTransport {
             let (read, peer) = responder
                 .recv_from(&mut buffer)
                 .map_err(|e| classify("awaiting a query", &e))?;
-            let query = dns::message::decode(&buffer[..read])?;
-            let asked = query.questions.first().map_or("", |q| q.name.as_str());
+            let query = dns::message::decode(buffer.get(..read).unwrap_or_default())?;
+            let asked = query.questions.first().map_or_default(|q| q.name.as_str());
             let n = chunk_asked(asked)?;
             let txt = payload
                 .chunks(CHUNK)
@@ -160,6 +161,7 @@ fn chunk_asked(name: &str) -> Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     #[test]
     fn a_query_names_its_chunk_and_an_origin_its_peer() {
@@ -167,13 +169,13 @@ mod tests {
             chunk_asked("chunk-12._xmip._udp.local.").expect("asked"),
             12
         );
-        assert!(chunk_asked("_ipp._tcp.local.").is_err());
+        assert_matches!(chunk_asked("_ipp._tcp.local."), Err(_));
         assert_eq!(
             peer_of("mdns://127.0.0.1:5353/stream._xmip._udp.local?port=1&host=xmip.local.")
                 .expect("peer"),
             "127.0.0.1:5353"
         );
-        assert!(peer_of("mdns:///x").is_err());
-        assert!(peer_of("http://127.0.0.1:5353/x").is_err());
+        assert_matches!(peer_of("mdns:///x"), Err(_));
+        assert_matches!(peer_of("http://127.0.0.1:5353/x"), Err(_));
     }
 }

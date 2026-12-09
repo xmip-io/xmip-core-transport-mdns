@@ -1,4 +1,13 @@
 #![forbid(unsafe_code)]
+#![cfg_attr(
+    not(test),
+    warn(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "reads mDNS a Party sent: a length or offset that does not fit is refused, never \
+                  a panic; the tests index bytes they wrote themselves"
+    )
+)]
 
 //! Streams that arrive as mDNS service records. One service instance
 //! found is one Stream: its TXT strings, one `key=value` line each, with
@@ -82,7 +91,7 @@ pub const GROUP: &str = "224.0.0.251:5353";
 pub const TTL: u32 = 120;
 
 #[cfg(feature = "default")]
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct MdnsTransport {
     bind: String,
     group: String,
@@ -132,7 +141,7 @@ impl MdnsTransport {
     /// The host an announced service runs on — `gateway`, placed in
     /// `local.` unless already there — and its addresses.
     #[must_use]
-    pub fn as_host(mut self, host: &str, addresses: &[IpAddr]) -> Self {
+    pub fn hosted_on(mut self, host: &str, addresses: &[IpAddr]) -> Self {
         let host = host.trim_end_matches('.');
         self.host = if host.to_ascii_lowercase().ends_with(".local") {
             format!("{host}.")
@@ -179,10 +188,8 @@ impl MdnsTransport {
     pub fn receive_datagram(&self, socket: &UdpSocket) -> Result<Vec<Arrived>> {
         let mut buffer = vec![0u8; MAX_MESSAGE];
         loop {
-            let (read, peer) = socket
-                .recv_from(&mut buffer)
-                .map_err(|e| classify("receiving a datagram", &e))?;
-            let message = dns::message::decode(&buffer[..read])?;
+            let (datagram, peer) = socket::receive_datagram(socket, &mut buffer)?;
+            let message = dns::message::decode(datagram)?;
             if !message.is_response() {
                 continue;
             }
@@ -203,7 +210,8 @@ impl MdnsTransport {
     fn service_at(&self, target: &str) -> Result<(String, Service)> {
         let Some(named) = Target::under(Self::SCHEMES, target) else {
             return Err(protocol_error(format!(
-                "an mdns target names the service: mdns://host:port/<instance>.<kind>.local?port=…, got {target}"
+                "an mdns target names the service: \
+                 mdns://host:port/<instance>.<kind>.local?port=…, got {target}"
             )));
         };
         let name = format!("{}.", named.path().trim_end_matches('.'));
@@ -249,18 +257,19 @@ impl Configured for MdnsTransport {
         if let Some(kind) = settings.optional_text("browsing") {
             transport = transport.browsing(kind);
         }
-        let addresses =
-            match settings.optional_text("host_address") {
-                Some(ip) => vec![ip.parse::<IpAddr>().map_err(|_| {
-                    protocol_error(format!("{ip:?} is not an IP address to announce"))
-                })?],
-                None => Vec::new(),
-            };
+        let addresses = match settings.optional_text("host_address") {
+            Some(ip) => vec![ip.parse::<IpAddr>().map_err(|refused| {
+                protocol_error(format!(
+                    "{ip:?} is not an IP address to announce: {refused}"
+                ))
+            })?],
+            None => Vec::new(),
+        };
         if let Some(host) = settings.optional_text("host") {
-            transport = transport.as_host(host, &addresses);
+            transport = transport.hosted_on(host, &addresses);
         } else if !addresses.is_empty() {
             let host = transport.host.clone();
-            transport = transport.as_host(&host, &addresses);
+            transport = transport.hosted_on(&host, &addresses);
         }
         Ok(transport)
     }
@@ -294,7 +303,7 @@ fn arrived(peer: SocketAddr, service: &Service, browsing: bool) -> Arrived {
         service.txt_lines(),
         acknowledgement,
     )
-    .from_peer(peer)
+    .observing_peer(peer)
 }
 
 #[cfg(feature = "default")]
@@ -348,6 +357,7 @@ impl Transport for MdnsTransport {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
     use std::net::Ipv4Addr;
     use transport::loopback::Loopback;
     use transport::payload::edge_payloads;
@@ -407,8 +417,8 @@ mod tests {
         let long = vec![0x2a; 5000];
         assert_eq!(loopback.round(&long).expect("long").bytes, long);
         assert_eq!(loopback.round(b"").expect("empty").bytes, [] as [u8; 0]);
-        assert!(loopback.ceiling().is_none());
-        assert!(loopback.refuses(opaque).is_none());
+        assert_matches!(loopback.ceiling(), None);
+        assert_matches!(loopback.refuses(opaque), None);
     }
 
     #[test]
@@ -485,7 +495,7 @@ mod tests {
         let far_end = node();
         let (socket, address) = far_end.bind_udp().expect("binding");
         node()
-            .as_host("gateway", &[IpAddr::V4(Ipv4Addr::new(10, 0, 0, 7))])
+            .hosted_on("gateway", &[IpAddr::V4(Ipv4Addr::new(10, 0, 0, 7))])
             .send(
                 &format!("mdns://{address}/Gateway._xmip._tcp.local?port=8080"),
                 b"txtvers=1\npath=/api\n",
@@ -583,18 +593,16 @@ mod tests {
             .expect("query");
         let timed_out = far_end.receive_datagram(&socket).expect_err("skipped");
         assert!(timed_out.retryable);
-        assert!(node().send(&address, b"").is_err(), "no service named");
-        assert!(
-            node()
-                .send(&format!("mdns://{address}/x.local"), b"")
-                .is_err()
+        assert_matches!(node().send(&address, b""), Err(_), "no service named");
+        assert_matches!(
+            node().send(&format!("mdns://{address}/x.local"), b""),
+            Err(_)
         );
-        assert!(
-            node()
-                .send(&format!("mdns://{address}/A._x._tcp.local"), b"")
-                .is_err()
+        assert_matches!(
+            node().send(&format!("mdns://{address}/A._x._tcp.local"), b""),
+            Err(_)
         );
-        assert!(node().send("http://x/A._x._tcp.local?port=1", b"").is_err());
+        assert_matches!(node().send("http://x/A._x._tcp.local?port=1", b""), Err(_));
         let (group, port) = socket::multicast_group(GROUP).expect("multicast");
         assert_eq!(group, Ipv4Addr::new(224, 0, 0, 251));
         assert_eq!(port, "0.0.0.0:5353");

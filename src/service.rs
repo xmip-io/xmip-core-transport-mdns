@@ -169,6 +169,7 @@ impl Service {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
     use std::net::{Ipv4Addr, Ipv6Addr};
 
     fn printer() -> Service {
@@ -204,9 +205,9 @@ mod tests {
             Service::split_name("Printer._ipp._tcp.local."),
             Some(("Printer".into(), "_ipp._tcp".into()))
         );
-        assert!(Service::split_name("printer.local.").is_none(), "a host");
-        assert!(Service::split_name("Printer._ipp._tcp.example.").is_none());
-        assert!(Service::split_name("._ipp._tcp.local.").is_none());
+        assert_matches!(Service::split_name("printer.local."), None, "a host");
+        assert_matches!(Service::split_name("Printer._ipp._tcp.example."), None);
+        assert_matches!(Service::split_name("._ipp._tcp.local."), None);
         let silent = Service {
             txt: Vec::new(),
             ..printer()
