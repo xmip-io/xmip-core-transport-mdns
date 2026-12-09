@@ -375,12 +375,12 @@ mod tests {
             ("host".to_string(), Given::Text("gateway".to_string())),
             (
                 "host_address".to_string(),
-                Given::Text("192.168.1.9".to_string()),
+                Given::Text("192.0.2.9".to_string()),
             ),
         ];
         let built = MdnsTransport::open(GROUP, Applies::Send, &given).expect("built");
         assert_eq!(built.host, "gateway.local.");
-        assert_eq!(built.addresses, [IpAddr::from([192, 168, 1, 9])]);
+        assert_eq!(built.addresses, [IpAddr::from([192, 0, 2, 9])]);
         let browsing = [("browsing".to_string(), Given::Text("_ipp._tcp".to_string()))];
         let receiver = MdnsTransport::open(GROUP, Applies::Receive, &browsing).expect("built");
         assert_eq!(receiver.bind, GROUP);
