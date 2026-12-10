@@ -27,6 +27,7 @@ pub fn encode(message: &Message) -> Result<Vec<u8>> {
 mod tests {
     use super::*;
     use dns::record::{CLASS_IN, Record, RecordData};
+    use std::assert_matches;
 
     #[test]
     fn a_message_over_what_mdns_sends_is_refused() {
@@ -38,9 +39,9 @@ mod tests {
             data: RecordData::Other(vec![0; bytes]),
         };
         let fits = Message::authoritative(0, vec![record(8000)]);
-        assert!(encode(&fits).is_ok());
+        assert_matches!(encode(&fits), Ok(_));
         let over = Message::authoritative(0, vec![record(9000)]);
-        assert!(encode(&over).is_err());
-        assert!(message::encode(&over).is_ok(), "DNS itself frames it");
+        assert_matches!(encode(&over), Err(_));
+        assert_matches!(message::encode(&over), Ok(_), "DNS itself frames it");
     }
 }
