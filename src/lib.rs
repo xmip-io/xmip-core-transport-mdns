@@ -436,6 +436,17 @@ mod tests {
             .bound(|| far_end.bind_udp())
             .expect("bound");
         let address = far_end.receiving.address().expect("address");
+        let sender = UdpSocket::bind("127.0.0.1:0").expect("peer");
+        sender
+            .send_to(b"short", address)
+            .expect("malformed announcement");
+        let mut rejected = transport::Turned::new();
+        assert!(
+            transport::turned::receive(|| far_end.receive(), &mut rejected)
+                .expect("listener survives")
+                .is_empty()
+        );
+        assert!(!rejected.is_empty());
         let announcer = node();
         for round in 0..5 {
             let target = format!("mdns://{address}/Node{round}._xmip._tcp.local?port=80");
