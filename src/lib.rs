@@ -342,6 +342,10 @@ impl Transport for MdnsTransport {
         )
     }
 
+    fn taking(&self) -> transport::Taking {
+        transport::Taking::Whole("one mDNS response carries the whole body")
+    }
+
     fn send_from(&self, target: &str, outgoing: transport::Outgoing<'_>) -> Result<()> {
         let bytes: &[u8] = &outgoing.gather()?;
         let (address, mut service) = self.service_at(target)?;
