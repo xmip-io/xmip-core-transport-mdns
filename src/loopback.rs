@@ -13,10 +13,10 @@
 use std::net::UdpSocket;
 
 use codec::hex;
-use net::Target;
 use transport::ArrivalIdentity;
 use transport::arrived::next_arrival;
 use transport::bound::{Bound, Reading};
+use transport::destination::peer_of;
 use transport::error::{Result, classify, protocol_error};
 use transport::loopback::{FarEnd, LOOPBACK_TIMEOUT, Loopback};
 use transport::socket;
@@ -70,7 +70,10 @@ impl Reading for MdnsTransport {
             "an announcement naming no service",
         )?
         .taken()?;
-        let responder = peer_of(&announced.origin_uri)?;
+        let responder = peer_of(
+            <MdnsTransport as Configured>::SCHEMES,
+            &announced.origin_uri,
+        )?;
         let mut bytes = Vec::new();
         for n in 0..usize::MAX {
             let name = format!("chunk-{n}.{KIND}.local.");
@@ -142,15 +145,6 @@ impl Loopback for MdnsTransport {
     }
 }
 
-/// The peer an origin `mdns://peer/…` names.
-fn peer_of(origin: &str) -> Result<String> {
-    Target::under(<MdnsTransport as Configured>::SCHEMES, origin)
-        .map(|named| named.authority())
-        .filter(|peer| !peer.is_empty())
-        .map(str::to_string)
-        .ok_or_else(|| protocol_error(format!("an origin naming no peer: {origin}")))
-}
-
 /// The chunk a query name asks for, `chunk-N.…`, where it asks for one.
 fn chunk_asked(name: &str) -> Result<usize> {
     name.strip_prefix("chunk-")
@@ -171,11 +165,23 @@ mod tests {
         );
         assert_matches!(chunk_asked("_ipp._tcp.local."), Err(_));
         assert_eq!(
-            peer_of("mdns://127.0.0.1:5353/stream._xmip._udp.local?port=1&host=xmip.local.")
-                .expect("peer"),
+            peer_of(
+                <MdnsTransport as Configured>::SCHEMES,
+                "mdns://127.0.0.1:5353/stream._xmip._udp.local?port=1&host=xmip.local."
+            )
+            .expect("peer"),
             "127.0.0.1:5353"
         );
-        assert_matches!(peer_of("mdns:///x"), Err(_));
-        assert_matches!(peer_of("http://127.0.0.1:5353/x"), Err(_));
+        assert_matches!(
+            peer_of(<MdnsTransport as Configured>::SCHEMES, "mdns:///x"),
+            Err(_)
+        );
+        assert_matches!(
+            peer_of(
+                <MdnsTransport as Configured>::SCHEMES,
+                "http://127.0.0.1:5353/x"
+            ),
+            Err(_)
+        );
     }
 }
